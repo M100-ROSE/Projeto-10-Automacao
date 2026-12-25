@@ -1,10 +1,10 @@
-# Automação de Processos - Projeto 10
+﻿# Automação de Processos - Projeto 10
 
 ## Descrição
 Sistema de automação de processos com módulos de **Integrações, Tarefas Automáticas e Fluxos de Trabalho**.
 
 ## Tecnologias
-- **Frontend:** React 18 + Bootstrap 5
+- **Frontend:** React 18 + CSS próprio
 - **Backend:** Node.js + Express + MongoDB (Mongoose) ou Python + Airflow
 - **API:** RESTful / Webhooks para integrações externas
 - **Testes:** Jest + Supertest
