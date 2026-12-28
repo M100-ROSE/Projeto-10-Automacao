@@ -5,9 +5,9 @@ Sistema de automação de processos com módulos de **Integrações, Tarefas Aut
 
 ## Tecnologias
 - **Frontend:** React 18 + CSS próprio
-- **Backend:** Node.js + Express + MongoDB (Mongoose) ou Python + Airflow
+- **Backend:** Node.js + Hapi (`@hapi/hapi`) + MongoDB (Mongoose)
 - **API:** RESTful / Webhooks para integrações externas
-- **Testes:** Jest + Supertest
+- **Testes:** Jest
 
 ## Estrutura do Projeto
 ```
