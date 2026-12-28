@@ -1,7 +1,8 @@
 ﻿const jwt = require('jsonwebtoken');
 const { getJwtSecret } = require('../utils/jwtSecret');
+const User = require('../models/userModel');
 
-module.exports = (request, h) => {
+module.exports = async (request, h) => {
   const authHeader = request.headers.authorization;
 
   if (!authHeader || !authHeader.startsWith('Bearer ')) {
@@ -22,7 +23,16 @@ module.exports = (request, h) => {
 
   try {
     const decoded = jwt.verify(token, secret);
-    request.user = decoded;
+    const user = await User.findById(decoded.id).select('_id name email role');
+    if (!user) {
+      return h.response({ error: 'Token inválido ou expirado' }).code(401).takeover();
+    }
+    request.user = {
+      id: user._id.toString(),
+      name: user.name,
+      email: user.email,
+      role: user.role,
+    };
     return h.continue;
   } catch (error) {
     return h.response({ error: 'Token inválido ou expirado' }).code(401).takeover();

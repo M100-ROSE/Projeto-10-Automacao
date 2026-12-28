@@ -1,35 +1,24 @@
 const automationTaskController = require('../controllers/automationTaskController');
 const authMiddleware = require('../middleware/auth');
+const { requireRole } = require('../middleware/roles');
 
-const authenticated = { pre: [{ method: authMiddleware }] };
+const canRead = { pre: [{ method: authMiddleware }, { method: requireRole('admin', 'gerente', 'funcionario') }] };
+const canWrite = { pre: [{ method: authMiddleware }, { method: requireRole('admin', 'gerente', 'funcionario') }] };
+const canDelete = { pre: [{ method: authMiddleware }, { method: requireRole('admin', 'gerente') }] };
+const canRun = { pre: [{ method: authMiddleware }, { method: requireRole('admin', 'gerente', 'funcionario') }] };
 
 module.exports = {
   name: 'automation-task-routes',
   register(server) {
     server.route([
-      { method: 'GET', path: '/', options: authenticated, handler: automationTaskController.getAll },
-      { method: 'GET', path: '/{id}', options: authenticated, handler: automationTaskController.getById },
-      { method: 'POST', path: '/', options: authenticated, handler: automationTaskController.create },
-      { method: 'PUT', path: '/{id}', options: authenticated, handler: automationTaskController.update },
-      { method: 'DELETE', path: '/{id}', options: authenticated, handler: automationTaskController.remove },
-      {
-        method: 'PUT',
-        path: '/{id}/start',
-        options: authenticated,
-        handler: automationTaskController.start,
-      },
-      {
-        method: 'PUT',
-        path: '/{id}/complete',
-        options: authenticated,
-        handler: automationTaskController.complete,
-      },
-      {
-        method: 'PUT',
-        path: '/{id}/fail',
-        options: authenticated,
-        handler: automationTaskController.fail,
-      },
+      { method: 'GET', path: '/', options: canRead, handler: automationTaskController.getAll },
+      { method: 'GET', path: '/{id}', options: canRead, handler: automationTaskController.getById },
+      { method: 'POST', path: '/', options: canWrite, handler: automationTaskController.create },
+      { method: 'PUT', path: '/{id}', options: canWrite, handler: automationTaskController.update },
+      { method: 'DELETE', path: '/{id}', options: canDelete, handler: automationTaskController.remove },
+      { method: 'PUT', path: '/{id}/start', options: canRun, handler: automationTaskController.start },
+      { method: 'PUT', path: '/{id}/complete', options: canRun, handler: automationTaskController.complete },
+      { method: 'PUT', path: '/{id}/fail', options: canRun, handler: automationTaskController.fail },
     ]);
   },
 };

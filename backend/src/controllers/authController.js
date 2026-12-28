@@ -2,7 +2,8 @@
 const jwt = require('jsonwebtoken');
 const bcrypt = require('bcryptjs');
 const { getJwtSecret } = require('../utils/jwtSecret');
-const { handleError } = require('../utils/http');
+const { handleError, isValidObjectId } = require('../utils/http');
+const { ROLES } = require('../middleware/roles');
 
 function signToken(user) {
   return jwt.sign(
@@ -53,7 +54,7 @@ exports.login = async (request, h) => {
 
 exports.register = async (request, h) => {
   try {
-    const { name, email, password, role } = request.payload || {};
+    const { name, email, password } = request.payload || {};
 
     if (!name || !email || !password) {
       return h.response({ error: 'Nome, e-mail e senha são obrigatórios' }).code(400);
@@ -76,7 +77,8 @@ exports.register = async (request, h) => {
       name,
       email: normalizedEmail,
       password: hashedPassword,
-      role: role || 'funcionario',
+      // Cadastro público sempre cria o usuário com o papel de menor acesso.
+      role: 'cliente',
     });
 
     await user.save();
@@ -90,5 +92,34 @@ exports.register = async (request, h) => {
       return h.response({ error: error.message }).code(500);
     }
     return handleError(h, error, 'Erro interno do servidor');
+  }
+};
+
+exports.listUsers = async (request, h) => {
+  try {
+    const users = await User.find({}).select('-password').sort({ createdAt: 1 });
+    return users;
+  } catch (error) {
+    return handleError(h, error, 'Erro ao listar usuários');
+  }
+};
+
+exports.updateUserRole = async (request, h) => {
+  try {
+    const { id } = request.params;
+    const { role } = request.payload || {};
+    if (!isValidObjectId(id)) {
+      return h.response({ error: 'ID inválido' }).code(400);
+    }
+    if (!ROLES.includes(role)) {
+      return h.response({ error: 'Papel inválido' }).code(400);
+    }
+    const user = await User.findByIdAndUpdate(id, { role }, { new: true, runValidators: true }).select('-password');
+    if (!user) {
+      return h.response({ error: 'Usuário não encontrado' }).code(404);
+    }
+    return publicUser(user);
+  } catch (error) {
+    return handleError(h, error, 'Erro ao atualizar papel do usuário');
   }
 };

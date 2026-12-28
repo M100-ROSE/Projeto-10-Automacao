@@ -6,6 +6,8 @@ const crypto = require('crypto');
 const src = path.join(__dirname, '..', 'src');
 const packageJson = require('../package.json');
 
+jest.setTimeout(120000);
+
 describe('Automação de Processos (Projeto 10) - estrutura do domínio', () => {
   it('deve conter os models e controllers do domínio', () => {
     [
@@ -75,11 +77,13 @@ describe('Automação de Processos (Projeto 10) - estrutura do domínio', () => 
   });
 });
 
-const describeIntegration = process.env.MONGO_URI ? describe : describe.skip;
-
-describeIntegration('Automação de Processos (Projeto 10) - API com MongoDB', () => {
+describe('Automação de Processos (Projeto 10) - API com MongoDB', () => {
   const mongoose = require('mongoose');
   const { buildServer, connectDb } = require('../server');
+  const { createAdmin } = require('../scripts/create-admin');
+  const { startMongo } = require('./helpers/mongo');
+
+  let mongo;
 
   let app;
   let targetServer;
@@ -103,8 +107,14 @@ describeIntegration('Automação de Processos (Projeto 10) - API com MongoDB', (
 
   beforeAll(async () => {
     process.env.JWT_SECRET = process.env.JWT_SECRET || crypto.randomBytes(32).toString('hex');
-    await connectDb(process.env.MONGO_URI);
+    mongo = await startMongo();
+    await connectDb(mongo.uri);
     await mongoose.connection.dropDatabase();
+    await createAdmin({
+      name: 'Admin Teste',
+      email: 'admin@teste.com',
+      password: 'senha123',
+    });
     app = await buildServer();
 
     targetServer = http.createServer((req, res) => {
@@ -113,6 +123,14 @@ describeIntegration('Automação de Processos (Projeto 10) - API com MongoDB', (
     });
     await new Promise((resolve) => targetServer.listen(0, '127.0.0.1', resolve));
     targetUrl = `http://127.0.0.1:${targetServer.address().port}/test`;
+
+    const login = await request('POST', '/api/auth/login', {
+      authToken: null,
+      payload: { email: 'admin@teste.com', password: 'senha123' },
+    });
+    expect(login.statusCode).toBe(200);
+    token = login.result.token;
+    userId = login.result.user.id;
   });
 
   afterAll(async () => {
@@ -121,6 +139,7 @@ describeIntegration('Automação de Processos (Projeto 10) - API com MongoDB', (
     }
     if (app) await app.stop();
     await mongoose.disconnect();
+    if (mongo) await mongo.stop();
   });
 
   it('responde health e protege rotas autenticadas', async () => {
@@ -153,10 +172,8 @@ describeIntegration('Automação de Processos (Projeto 10) - API com MongoDB', (
     expect(registered.result.user).toMatchObject({
       name: 'Usuário Teste',
       email: 'usuario@teste.com',
-      role: 'admin',
+      role: 'cliente',
     });
-    token = registered.result.token;
-    userId = registered.result.user.id;
 
     const duplicate = await request('POST', '/api/auth/register', {
       authToken: null,
@@ -176,6 +193,45 @@ describeIntegration('Automação de Processos (Projeto 10) - API com MongoDB', (
     });
     expect(login.statusCode).toBe(200);
     expect(login.result.token).toBeTruthy();
+  });
+
+  it('nega acesso por papel e só admin altera papéis', async () => {
+    const registered = await request('POST', '/api/auth/register', {
+      authToken: null,
+      payload: {
+        name: 'Cliente Invasor',
+        email: 'cliente@teste.com',
+        password: 'senha123',
+        role: 'admin',
+      },
+    });
+    expect(registered.statusCode).toBe(201);
+    expect(registered.result.user.role).toBe('cliente');
+    const clienteToken = registered.result.token;
+    const clienteId = registered.result.user.id;
+
+    for (const url of ['/api/fluxos', '/api/tarefas', '/api/integracoes', '/api/estoque']) {
+      const denied = await request('GET', url, { authToken: clienteToken });
+      expect(denied.statusCode).toBe(403);
+    }
+
+    const selfPromote = await request('PUT', `/api/auth/users/${clienteId}/role`, {
+      authToken: clienteToken,
+      payload: { role: 'admin' },
+    });
+    expect(selfPromote.statusCode).toBe(403);
+
+    const adminPromote = await request('PUT', `/api/auth/users/${clienteId}/role`, {
+      payload: { role: 'funcionario' },
+    });
+    expect(adminPromote.statusCode).toBe(200);
+    expect(adminPromote.result.role).toBe('funcionario');
+
+    const listUsers = await request('GET', '/api/auth/users', { authToken: clienteToken });
+    expect(listUsers.statusCode).toBe(403);
+    const adminList = await request('GET', '/api/auth/users');
+    expect(adminList.statusCode).toBe(200);
+    expect(adminList.result.every((u) => u.password === undefined)).toBe(true);
   });
 
   it('executa CRUD de fluxos e tarefas aninhadas', async () => {
