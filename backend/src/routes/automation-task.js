@@ -1,15 +1,35 @@
-const express = require('express');
-const router = express.Router();
 const automationTaskController = require('../controllers/automationTaskController');
 const authMiddleware = require('../middleware/auth');
 
-router.get('/', authMiddleware, automationTaskController.getAll);
-router.get('/:id', authMiddleware, automationTaskController.getById);
-router.post('/', authMiddleware, automationTaskController.create);
-router.put('/:id', authMiddleware, automationTaskController.update);
-router.delete('/:id', authMiddleware, automationTaskController.remove);
-router.put('/:id/start', authMiddleware, automationTaskController.start);
-router.put('/:id/complete', authMiddleware, automationTaskController.complete);
-router.put('/:id/fail', authMiddleware, automationTaskController.fail);
+const authenticated = { pre: [{ method: authMiddleware }] };
 
-module.exports = router;
+module.exports = {
+  name: 'automation-task-routes',
+  register(server) {
+    server.route([
+      { method: 'GET', path: '/', options: authenticated, handler: automationTaskController.getAll },
+      { method: 'GET', path: '/{id}', options: authenticated, handler: automationTaskController.getById },
+      { method: 'POST', path: '/', options: authenticated, handler: automationTaskController.create },
+      { method: 'PUT', path: '/{id}', options: authenticated, handler: automationTaskController.update },
+      { method: 'DELETE', path: '/{id}', options: authenticated, handler: automationTaskController.remove },
+      {
+        method: 'PUT',
+        path: '/{id}/start',
+        options: authenticated,
+        handler: automationTaskController.start,
+      },
+      {
+        method: 'PUT',
+        path: '/{id}/complete',
+        options: authenticated,
+        handler: automationTaskController.complete,
+      },
+      {
+        method: 'PUT',
+        path: '/{id}/fail',
+        options: authenticated,
+        handler: automationTaskController.fail,
+      },
+    ]);
+  },
+};

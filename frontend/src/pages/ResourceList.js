@@ -26,6 +26,7 @@ export default function ResourceList() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [showForm, setShowForm] = useState(false);
+  const [editingId, setEditingId] = useState(null);
   const [form, setForm] = useState(emptyForm(resource.fields));
   const [saving, setSaving] = useState(false);
 
@@ -49,6 +50,33 @@ export default function ResourceList() {
 
   const handleChange = (name, value) => setForm((f) => ({ ...f, [name]: value }));
 
+  const resetForm = () => {
+    setForm(emptyForm(resource.fields));
+    setEditingId(null);
+    setShowForm(false);
+  };
+
+  const startCreate = () => {
+    if (showForm && !editingId) {
+      resetForm();
+      return;
+    }
+    setForm(emptyForm(resource.fields));
+    setEditingId(null);
+    setShowForm(true);
+  };
+
+  const startEdit = (item) => {
+    const nextForm = emptyForm(resource.fields);
+    (resource.fields || []).forEach((field) => {
+      const value = item[field.name];
+      nextForm[field.name] = value === undefined || value === null ? '' : String(value);
+    });
+    setForm(nextForm);
+    setEditingId(item._id);
+    setShowForm(true);
+  };
+
   const handleSubmit = async (e) => {
     e.preventDefault();
     setSaving(true);
@@ -57,13 +85,18 @@ export default function ResourceList() {
       const payload = {};
       (resource.fields || []).forEach((field) => {
         const raw = form[field.name];
+        if (field.name === 'createdBy') return;
         if (raw === '' || raw === undefined) return;
         payload[field.name] = field.type === 'number' ? Number(raw) : raw;
       });
-      const { data } = await api.post(resource.createPath || resource.listPath, payload);
-      setItems((prev) => [data, ...prev]);
-      setForm(emptyForm(resource.fields));
-      setShowForm(false);
+      if (editingId) {
+        const { data } = await api.put(`${resource.listPath}/${editingId}`, payload);
+        setItems((prev) => prev.map((item) => (item._id === editingId ? data : item)));
+      } else {
+        const { data } = await api.post(resource.createPath || resource.listPath, payload);
+        setItems((prev) => [data, ...prev]);
+      }
+      resetForm();
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -76,6 +109,7 @@ export default function ResourceList() {
     try {
       await api.delete(`${resource.listPath}/${id}`);
       setItems((prev) => prev.filter((item) => item._id !== id));
+      if (editingId === id) resetForm();
     } catch (err) {
       setError(errorMessage(err));
     }
@@ -92,6 +126,8 @@ export default function ResourceList() {
   };
 
   const canDelete = resource.canDelete !== false;
+  const canEdit = resource.canEdit !== false;
+  const showActions = canDelete || canEdit;
 
   return (
     <div>
@@ -100,8 +136,8 @@ export default function ResourceList() {
           <h1>{resource.label}</h1>
           <p className="muted">{resource.subtitle}</p>
         </div>
-        <button className="btn primary" onClick={() => setShowForm((v) => !v)}>
-          {showForm ? 'Cancelar' : '+ Novo'}
+        <button className="btn primary" onClick={startCreate}>
+          {showForm && !editingId ? 'Cancelar' : '+ Novo'}
         </button>
       </header>
 
@@ -139,6 +175,11 @@ export default function ResourceList() {
             <button className="btn primary" type="submit" disabled={saving}>
               {saving ? 'Salvando...' : 'Salvar'}
             </button>
+            {editingId && (
+              <button className="btn ghost" type="button" onClick={resetForm}>
+                Cancelar edição
+              </button>
+            )}
           </div>
         </form>
       )}
@@ -155,7 +196,7 @@ export default function ResourceList() {
                 {resource.columns.map((col) => (
                   <th key={col.key}>{col.label}</th>
                 ))}
-                {canDelete && <th />}
+                {showActions && <th />}
               </tr>
             </thead>
             <tbody>
@@ -164,11 +205,18 @@ export default function ResourceList() {
                   {resource.columns.map((col) => (
                     <td key={col.key}>{valueOf(item, col.key)}</td>
                   ))}
-                  {canDelete && (
+                  {showActions && (
                     <td className="row-actions">
-                      <button className="btn ghost danger" onClick={() => handleDelete(item._id)}>
-                        Excluir
-                      </button>
+                      {canEdit && (
+                        <button className="btn ghost" onClick={() => startEdit(item)}>
+                          Editar
+                        </button>
+                      )}
+                      {canDelete && (
+                        <button className="btn ghost danger" onClick={() => handleDelete(item._id)}>
+                          Excluir
+                        </button>
+                      )}
                     </td>
                   )}
                 </tr>

@@ -1,114 +1,162 @@
 const AutomationTask = require('../models/automationTaskModel');
+const { isValidObjectId, handleError } = require('../utils/http');
 
-exports.getAll = async (req, res) => {
-  try {
-    const tasks = await AutomationTask.find({}).populate('workflow', 'name');
-    res.json(tasks);
-  } catch (error) {
-    res.status(500).json({ error: 'Erro ao buscar tarefas automáticas' });
-  }
-};
+const TASK_FIELDS = [
+  'workflow',
+  'name',
+  'type',
+  'status',
+  'schedule',
+  'endpoint',
+  'method',
+  'payload',
+  'config',
+  'nextRun',
+];
 
-exports.getById = async (req, res) => {
-  try {
-    const task = await AutomationTask.findById(req.params.id).populate('workflow', 'name');
-    if (!task) {
-      return res.status(404).json({ error: 'Tarefa não encontrada' });
+function pick(source, fields) {
+  const result = {};
+  fields.forEach((field) => {
+    if (source && source[field] !== undefined) {
+      result[field] = source[field];
     }
-    res.json(task);
+  });
+  return result;
+}
+
+exports.getAll = async (request, h) => {
+  try {
+    const tasks = await AutomationTask.find({})
+      .populate('workflow', 'name')
+      .sort({ createdAt: -1 });
+    return tasks;
   } catch (error) {
-    res.status(500).json({ error: 'Erro ao buscar tarefa' });
+    return handleError(h, error, 'Erro ao buscar tarefas automáticas');
   }
 };
 
-exports.create = async (req, res) => {
+exports.getById = async (request, h) => {
   try {
-    const taskData = req.body;
+    const { id } = request.params;
+    if (!isValidObjectId(id)) {
+      return h.response({ error: 'ID inválido' }).code(400);
+    }
+    const task = await AutomationTask.findById(id).populate('workflow', 'name');
+    if (!task) {
+      return h.response({ error: 'Tarefa não encontrada' }).code(404);
+    }
+    return task;
+  } catch (error) {
+    return handleError(h, error, 'Erro ao buscar tarefa');
+  }
+};
+
+exports.create = async (request, h) => {
+  try {
+    const taskData = pick(request.payload, TASK_FIELDS);
+    taskData.createdBy = request.user.id;
     const task = new AutomationTask(taskData);
     const saved = await task.save();
-    res.status(201).json(saved);
+    return h.response(saved).code(201);
   } catch (error) {
-    res.status(400).json({ error: error.message });
+    return handleError(h, error, 'Erro ao criar tarefa');
   }
 };
 
-exports.update = async (req, res) => {
+exports.update = async (request, h) => {
   try {
-    const updateData = req.body;
-    const task = await AutomationTask.findByIdAndUpdate(
-      req.params.id,
-      updateData,
-      { new: true, runValidators: true }
-    );
-    if (!task) {
-      return res.status(404).json({ error: 'Tarefa não encontrada' });
+    const { id } = request.params;
+    if (!isValidObjectId(id)) {
+      return h.response({ error: 'ID inválido' }).code(400);
     }
-    res.json(task);
-  } catch (error) {
-    res.status(400).json({ error: error.message });
-  }
-};
-
-exports.remove = async (req, res) => {
-  try {
-    const task = await AutomationTask.findByIdAndDelete(req.params.id);
+    const updateData = pick(request.payload, TASK_FIELDS);
+    const task = await AutomationTask.findByIdAndUpdate(id, updateData, {
+      new: true,
+      runValidators: true,
+    });
     if (!task) {
-      return res.status(404).json({ error: 'Tarefa não encontrada' });
+      return h.response({ error: 'Tarefa não encontrada' }).code(404);
     }
-    res.json({ message: 'Tarefa removida com sucesso' });
+    return task;
   } catch (error) {
-    res.status(500).json({ error: 'Erro ao remover tarefa' });
+    return handleError(h, error, 'Erro ao atualizar tarefa');
   }
 };
 
-exports.start = async (req, res) => {
+exports.remove = async (request, h) => {
   try {
-    const { id } = req.params;
+    const { id } = request.params;
+    if (!isValidObjectId(id)) {
+      return h.response({ error: 'ID inválido' }).code(400);
+    }
+    const task = await AutomationTask.findByIdAndDelete(id);
+    if (!task) {
+      return h.response({ error: 'Tarefa não encontrada' }).code(404);
+    }
+    return { message: 'Tarefa removida com sucesso' };
+  } catch (error) {
+    return handleError(h, error, 'Erro ao remover tarefa');
+  }
+};
+
+exports.start = async (request, h) => {
+  try {
+    const { id } = request.params;
+    if (!isValidObjectId(id)) {
+      return h.response({ error: 'ID inválido' }).code(400);
+    }
     const task = await AutomationTask.findById(id);
     if (!task) {
-      return res.status(404).json({ error: 'Tarefa não encontrada' });
+      return h.response({ error: 'Tarefa não encontrada' }).code(404);
     }
     task.status = 'running';
     task.lastRun = new Date();
     const saved = await task.save();
-    res.json({ message: 'Tarefa iniciada', task: saved });
+    return { message: 'Tarefa iniciada', task: saved };
   } catch (error) {
-    res.status(500).json({ error: 'Erro ao iniciar tarefa' });
+    return handleError(h, error, 'Erro ao iniciar tarefa');
   }
 };
 
-exports.complete = async (req, res) => {
+exports.complete = async (request, h) => {
   try {
-    const { id } = req.params;
-    const { result } = req.body;
+    const { id } = request.params;
+    if (!isValidObjectId(id)) {
+      return h.response({ error: 'ID inválido' }).code(400);
+    }
+    const { result } = request.payload || {};
     const task = await AutomationTask.findById(id);
     if (!task) {
-      return res.status(404).json({ error: 'Tarefa não encontrada' });
+      return h.response({ error: 'Tarefa não encontrada' }).code(404);
     }
     task.status = 'completed';
     task.result = result || {};
+    task.errorMessage = undefined;
     task.lastRun = new Date();
     const saved = await task.save();
-    res.json({ message: 'Tarefa concluída', task: saved });
+    return { message: 'Tarefa concluída', task: saved };
   } catch (error) {
-    res.status(500).json({ error: 'Erro ao concluir tarefa' });
+    return handleError(h, error, 'Erro ao concluir tarefa');
   }
 };
 
-exports.fail = async (req, res) => {
+exports.fail = async (request, h) => {
   try {
-    const { id } = req.params;
-    const { errorMessage } = req.body;
+    const { id } = request.params;
+    if (!isValidObjectId(id)) {
+      return h.response({ error: 'ID inválido' }).code(400);
+    }
+    const { errorMessage } = request.payload || {};
     const task = await AutomationTask.findById(id);
     if (!task) {
-      return res.status(404).json({ error: 'Tarefa não encontrada' });
+      return h.response({ error: 'Tarefa não encontrada' }).code(404);
     }
     task.status = 'failed';
     task.errorMessage = errorMessage;
     task.lastRun = new Date();
     const saved = await task.save();
-    res.json({ message: 'Tarefa falhou', task: saved });
+    return { message: 'Tarefa falhou', task: saved };
   } catch (error) {
-    res.status(500).json({ error: 'Erro ao registrar falha da tarefa' });
+    return handleError(h, error, 'Erro ao registrar falha da tarefa');
   }
 };
