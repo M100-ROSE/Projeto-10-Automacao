@@ -1,14 +1,23 @@
-const express = require('express');
-const router = express.Router();
 const authMiddleware = require('../middleware/auth');
 
-// Placeholder - no actual functionality needed for this task
-router.get('/', authMiddleware, (req, res) => {
-  res.json({ message: 'Placeholder for usuarios routes' });
-});
+const authenticated = { pre: [{ method: authMiddleware }] };
 
-router.post('/', authMiddleware, (req, res) => {
-  res.json({ message: 'Placeholder for usuarios POST' });
-});
-
-module.exports = router;
+module.exports = {
+  name: 'usuarios-routes',
+  register(server) {
+    server.route([
+      {
+        method: 'GET',
+        path: '/',
+        options: authenticated,
+        handler: () => ({ message: 'Placeholder for usuarios routes' }),
+      },
+      {
+        method: 'POST',
+        path: '/',
+        options: authenticated,
+        handler: () => ({ message: 'Placeholder for usuarios POST' }),
+      },
+    ]);
+  },
+};

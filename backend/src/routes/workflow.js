@@ -1,18 +1,44 @@
-const express = require('express');
-const router = express.Router();
 const workflowController = require('../controllers/workflowController');
 const authMiddleware = require('../middleware/auth');
+const { requireRole } = require('../middleware/roles');
 
-router.get('/', authMiddleware, workflowController.getAll);
-router.get('/:id', authMiddleware, workflowController.getById);
-router.post('/', authMiddleware, workflowController.create);
-router.put('/:id', authMiddleware, workflowController.update);
-router.delete('/:id', authMiddleware, workflowController.remove);
+const canRead = { pre: [{ method: authMiddleware }, { method: requireRole('admin', 'gerente', 'funcionario') }] };
+const canWrite = { pre: [{ method: authMiddleware }, { method: requireRole('admin', 'gerente', 'funcionario') }] };
+const canDelete = { pre: [{ method: authMiddleware }, { method: requireRole('admin', 'gerente') }] };
 
-// Tarefas de automação vinculadas ao fluxo
-router.post('/:id/tasks', authMiddleware, workflowController.createAutomationTask);
-router.get('/:id/tasks', authMiddleware, workflowController.getAutomationTasksByWorkflow);
-router.put('/tasks/:id', authMiddleware, workflowController.updateAutomationTask);
-router.delete('/tasks/:id', authMiddleware, workflowController.removeAutomationTask);
-
-module.exports = router;
+module.exports = {
+  name: 'workflow-routes',
+  register(server) {
+    server.route([
+      { method: 'GET', path: '/', options: canRead, handler: workflowController.getAll },
+      { method: 'GET', path: '/{id}', options: canRead, handler: workflowController.getById },
+      { method: 'POST', path: '/', options: canWrite, handler: workflowController.create },
+      { method: 'PUT', path: '/{id}', options: canWrite, handler: workflowController.update },
+      { method: 'DELETE', path: '/{id}', options: canDelete, handler: workflowController.remove },
+      {
+        method: 'POST',
+        path: '/{id}/tasks',
+        options: canWrite,
+        handler: workflowController.createAutomationTask,
+      },
+      {
+        method: 'GET',
+        path: '/{id}/tasks',
+        options: canRead,
+        handler: workflowController.getAutomationTasksByWorkflow,
+      },
+      {
+        method: 'PUT',
+        path: '/tasks/{id}',
+        options: canWrite,
+        handler: workflowController.updateAutomationTask,
+      },
+      {
+        method: 'DELETE',
+        path: '/tasks/{id}',
+        options: canDelete,
+        handler: workflowController.removeAutomationTask,
+      },
+    ]);
+  },
+};

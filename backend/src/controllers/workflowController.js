@@ -1,117 +1,184 @@
 const Workflow = require('../models/workflowModel');
 const AutomationTask = require('../models/automationTaskModel');
+const { isValidObjectId, handleError } = require('../utils/http');
 
-exports.getAll = async (req, res) => {
-  try {
-    const workflows = await Workflow.find({}).populate('createdBy', 'name email');
-    res.json(workflows);
-  } catch (error) {
-    res.status(500).json({ error: 'Erro ao buscar fluxos' });
-  }
-};
+const WORKFLOW_FIELDS = [
+  'name',
+  'description',
+  'status',
+  'triggers',
+  'config',
+  'steps',
+  'metadata',
+];
 
-exports.getById = async (req, res) => {
-  try {
-    const workflow = await Workflow.findById(req.params.id).populate('createdBy', 'name email');
-    if (!workflow) {
-      return res.status(404).json({ error: 'Fluxo não encontrado' });
+const TASK_FIELDS = [
+  'workflow',
+  'name',
+  'type',
+  'status',
+  'schedule',
+  'endpoint',
+  'method',
+  'payload',
+  'config',
+  'nextRun',
+];
+
+function pick(source, fields) {
+  const result = {};
+  fields.forEach((field) => {
+    if (source && source[field] !== undefined) {
+      result[field] = source[field];
     }
-    res.json(workflow);
+  });
+  return result;
+}
+
+exports.getAll = async (request, h) => {
+  try {
+    const workflows = await Workflow.find({})
+      .populate('createdBy', 'name email')
+      .sort({ createdAt: -1 });
+    return workflows;
   } catch (error) {
-    res.status(500).json({ error: 'Erro ao buscar fluxo' });
+    return handleError(h, error, 'Erro ao buscar fluxos');
   }
 };
 
-exports.create = async (req, res) => {
+exports.getById = async (request, h) => {
   try {
-    const workflowData = req.body;
+    const { id } = request.params;
+    if (!isValidObjectId(id)) {
+      return h.response({ error: 'ID inválido' }).code(400);
+    }
+    const workflow = await Workflow.findById(id).populate('createdBy', 'name email');
+    if (!workflow) {
+      return h.response({ error: 'Fluxo não encontrado' }).code(404);
+    }
+    return workflow;
+  } catch (error) {
+    return handleError(h, error, 'Erro ao buscar fluxo');
+  }
+};
+
+exports.create = async (request, h) => {
+  try {
+    const workflowData = pick(request.payload, WORKFLOW_FIELDS);
+    workflowData.createdBy = request.user.id;
     const workflow = new Workflow(workflowData);
     const saved = await workflow.save();
-    res.status(201).json(saved);
+    return h.response(saved).code(201);
   } catch (error) {
-    res.status(400).json({ error: error.message });
+    return handleError(h, error, 'Erro ao criar fluxo');
   }
 };
 
-exports.update = async (req, res) => {
+exports.update = async (request, h) => {
   try {
-    const updateData = req.body;
-    const workflow = await Workflow.findByIdAndUpdate(
-      req.params.id,
-      updateData,
-      { new: true, runValidators: true }
-    );
-    if (!workflow) {
-      return res.status(404).json({ error: 'Fluxo não encontrado' });
+    const { id } = request.params;
+    if (!isValidObjectId(id)) {
+      return h.response({ error: 'ID inválido' }).code(400);
     }
-    res.json(workflow);
-  } catch (error) {
-    res.status(400).json({ error: error.message });
-  }
-};
-
-exports.remove = async (req, res) => {
-  try {
-    const workflow = await Workflow.findByIdAndDelete(req.params.id);
+    const updateData = pick(request.payload, WORKFLOW_FIELDS);
+    const workflow = await Workflow.findByIdAndUpdate(id, updateData, {
+      new: true,
+      runValidators: true,
+    }).populate('createdBy', 'name email');
     if (!workflow) {
-      return res.status(404).json({ error: 'Fluxo não encontrado' });
+      return h.response({ error: 'Fluxo não encontrado' }).code(404);
     }
-    res.json({ message: 'Fluxo removido com sucesso' });
+    return workflow;
   } catch (error) {
-    res.status(500).json({ error: 'Erro ao remover fluxo' });
+    return handleError(h, error, 'Erro ao atualizar fluxo');
   }
 };
 
-exports.createAutomationTask = async (req, res) => {
+exports.remove = async (request, h) => {
   try {
-    const { workflowId, name, type, config } = req.body;
-    const task = new AutomationTask({
-      workflow: workflowId,
-      name,
-      type,
-      config,
-    });
+    const { id } = request.params;
+    if (!isValidObjectId(id)) {
+      return h.response({ error: 'ID inválido' }).code(400);
+    }
+    const workflow = await Workflow.findByIdAndDelete(id);
+    if (!workflow) {
+      return h.response({ error: 'Fluxo não encontrado' }).code(404);
+    }
+    await AutomationTask.deleteMany({ workflow: id });
+    return { message: 'Fluxo removido com sucesso' };
+  } catch (error) {
+    return handleError(h, error, 'Erro ao remover fluxo');
+  }
+};
+
+exports.createAutomationTask = async (request, h) => {
+  try {
+    const workflowId = request.params.id;
+    if (!isValidObjectId(workflowId)) {
+      return h.response({ error: 'ID inválido' }).code(400);
+    }
+    const workflow = await Workflow.findById(workflowId);
+    if (!workflow) {
+      return h.response({ error: 'Fluxo não encontrado' }).code(404);
+    }
+
+    const taskData = pick(request.payload, TASK_FIELDS);
+    taskData.workflow = workflowId;
+    taskData.createdBy = request.user.id;
+    const task = new AutomationTask(taskData);
     const saved = await task.save();
-    res.status(201).json(saved);
+    return h.response(saved).code(201);
   } catch (error) {
-    res.status(400).json({ error: error.message });
+    return handleError(h, error, 'Erro ao criar tarefa');
   }
 };
 
-exports.getAutomationTasksByWorkflow = async (req, res) => {
+exports.getAutomationTasksByWorkflow = async (request, h) => {
   try {
-    const tasks = await AutomationTask.find({ workflow: req.params.id });
-    res.json(tasks);
-  } catch (error) {
-    res.status(500).json({ error: 'Erro ao buscar tarefas' });
-  }
-};
-
-exports.updateAutomationTask = async (req, res) => {
-  try {
-    const updateData = req.body;
-    const task = await AutomationTask.findByIdAndUpdate(
-      req.params.id,
-      updateData,
-      { new: true, runValidators: true }
-    );
-    if (!task) {
-      return res.status(404).json({ error: 'Tarefa não encontrada' });
+    const { id } = request.params;
+    if (!isValidObjectId(id)) {
+      return h.response({ error: 'ID inválido' }).code(400);
     }
-    res.json(task);
+    const tasks = await AutomationTask.find({ workflow: id }).sort({ createdAt: -1 });
+    return tasks;
   } catch (error) {
-    res.status(400).json({ error: error.message });
+    return handleError(h, error, 'Erro ao buscar tarefas');
   }
 };
 
-exports.removeAutomationTask = async (req, res) => {
+exports.updateAutomationTask = async (request, h) => {
   try {
-    const task = await AutomationTask.findByIdAndDelete(req.params.id);
-    if (!task) {
-      return res.status(404).json({ error: 'Tarefa não encontrada' });
+    const { id } = request.params;
+    if (!isValidObjectId(id)) {
+      return h.response({ error: 'ID inválido' }).code(400);
     }
-    res.json({ message: 'Tarefa removida com sucesso' });
+    const updateData = pick(request.payload, TASK_FIELDS);
+    delete updateData.workflow;
+    const task = await AutomationTask.findByIdAndUpdate(id, updateData, {
+      new: true,
+      runValidators: true,
+    });
+    if (!task) {
+      return h.response({ error: 'Tarefa não encontrada' }).code(404);
+    }
+    return task;
   } catch (error) {
-    res.status(500).json({ error: 'Erro ao remover tarefa' });
+    return handleError(h, error, 'Erro ao atualizar tarefa');
+  }
+};
+
+exports.removeAutomationTask = async (request, h) => {
+  try {
+    const { id } = request.params;
+    if (!isValidObjectId(id)) {
+      return h.response({ error: 'ID inválido' }).code(400);
+    }
+    const task = await AutomationTask.findByIdAndDelete(id);
+    if (!task) {
+      return h.response({ error: 'Tarefa não encontrada' }).code(404);
+    }
+    return { message: 'Tarefa removida com sucesso' };
+  } catch (error) {
+    return handleError(h, error, 'Erro ao remover tarefa');
   }
 };
